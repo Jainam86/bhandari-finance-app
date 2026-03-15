@@ -1,0 +1,515 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// -------------------------------------------------------------------------
+// ENUMS
+// -------------------------------------------------------------------------
+
+enum Role {
+  ADMIN
+  BACKEND
+  CASHIER
+  ACCOUNTANT
+  MARKETING
+  ROUTE_MANAGER
+  COLLECTION_GUY
+  PENDING_GUY
+}
+
+enum EmpStatus {
+  ACTIVE
+  INACTIVE
+  TERMINATED
+}
+
+enum CustomerStatus {
+  ACTIVE
+  INACTIVE
+  DEFAULTER
+  CLOSED
+  BLACKLISTED
+}
+
+enum RepaymentType {
+  DAILY
+  WEEKLY
+  MONTHLY
+  CUSTOM
+}
+
+enum LoanStatus {
+  ACTIVE
+  CLOSED
+}
+
+enum SessionType {
+  COLLECTION
+  PENDING
+}
+
+enum SessionTime {
+  MORNING
+  EVENING
+}
+
+enum SessionStatus {
+  PENDING
+  ACTIVE
+  COMPLETED
+  FORCE_ENDED
+}
+
+enum EntryStatus {
+  PENDING
+  VERIFIED
+  POSTED
+}
+
+enum VoucherType {
+  RECEIPT
+  PAYMENT
+  JOURNAL
+  CONTRA
+  OPENING_BALANCE
+}
+
+enum VoucherStatus {
+  PENDING
+  POSTED
+  DELETED
+}
+
+// -------------------------------------------------------------------------
+// MODELS
+// -------------------------------------------------------------------------
+
+model Employee {
+  id             String    @id @default(uuid()) @db.Uuid
+  emp_id         String    @unique // EMP001, EMP002...
+  full_name      String
+  dob            DateTime?
+  role           Role
+  status         EmpStatus @default(ACTIVE)
+  phone_numbers  Json // Array of phone strings
+  house_address  String?
+  shop_address   String?
+  house_location String? // Google Maps link or lat,lng
+  shop_location  String?
+  joining_date   DateTime
+  religion       String?
+  notes          String?
+  password_hash  String // bcrypt hash — never store plain text
+  last_login     DateTime?
+  route_id       String? // For managers — assigned route
+  created_by     String?   @db.Uuid
+  approved_by    String?   @db.Uuid
+  created_at     DateTime  @default(now())
+  updated_at     DateTime  @updatedAt
+
+  // Relations
+  documents          EmployeeDocument[]
+  role_history       EmployeeRoleHistory[]
+  gps_live           GpsLive?
+  leads              Lead[]             @relation("LeadAddedBy")
+  marketed_customers Customer[]         @relation("CustomerMarketedBy")
+}
+
+model EmployeeRoleHistory {
+  id            String   @id @default(uuid()) @db.Uuid
+  employee_id   String   @db.Uuid
+  previous_role Role
+  new_role      Role
+  changed_by    String   @db.Uuid
+  notes         String?
+  changed_at    DateTime @default(now())
+
+  // Note: PRD mentions `employee` relation back to Employee, but schema in TRD specifically didn't add the @relation. 
+  employee Employee @relation(fields: [employee_id], references: [id])
+}
+
+model EmployeeDocument {
+  id             String   @id @default(uuid()) @db.Uuid
+  employee_id    String   @db.Uuid
+  doc_type       String // aadhaar|pan|bank_statement|shop_act|cheque|face_photo|house_photo
+  cloudinary_url String // Full Cloudinary secure URL
+  cloudinary_id  String // For deletion from Cloudinary
+  uploaded_by    String   @db.Uuid
+  uploaded_at    DateTime @default(now())
+
+  employee Employee @relation(fields: [employee_id], references: [id])
+}
+
+model Customer {
+  id                    String         @id @default(uuid()) @db.Uuid
+  customer_id           String         @unique // CU001, CU002...
+  full_name             String
+  dob                   DateTime?
+  occupation            String?
+  business_type         String?
+  religion              String?
+  area                  String?
+  zone                  String?
+  route_id              String?        @db.Uuid
+  opening_date          DateTime       @default(now())
+  status                CustomerStatus @default(ACTIVE)
+  referral_type         String? // customer|employee|manual
+  referral_id           String?        @db.Uuid
+  referral_name         String?
+  marketing_employee_id String?        @db.Uuid
+  document_collector_id String?        @db.Uuid
+  form_filled_by_id     String?        @db.Uuid
+  notes                 String?
+  phone_numbers         Json // Array of phone strings
+  house_address         String?
+  shop_address          String?
+  house_location        String?
+  shop_location         String?
+  tally_reference_id    String? // Migration mapping
+  blacklist_override_by String?        @db.Uuid
+  blacklist_override_at DateTime?
+  created_by            String         @db.Uuid
+  approved_by           String?        @db.Uuid
+  created_at            DateTime       @default(now())
+  updated_at            DateTime       @updatedAt
+
+  loan_accounts      LoanAccount[]
+  documents          CustomerDocument[]
+  pending_list       PendingCollectionList[]
+  marketing_employee Employee?               @relation("CustomerMarketedBy", fields: [marketing_employee_id], references: [id])
+}
+
+model CustomerDocument {
+  id             String   @id @default(uuid()) @db.Uuid
+  customer_id    String   @db.Uuid
+  doc_type       String
+  cloudinary_url String
+  cloudinary_id  String
+  uploaded_by    String   @db.Uuid
+  uploaded_at    DateTime @default(now())
+
+  customer Customer @relation(fields: [customer_id], references: [id])
+}
+
+model LoanAccount {
+  id                     String        @id @default(uuid()) @db.Uuid
+  loan_account_number    String        @unique // LA001, LA002...
+  customer_id            String        @db.Uuid
+  loan_amount            Decimal       @db.Decimal(14, 2)
+  interest_rate          Decimal       @db.Decimal(5, 2)
+  interest_amount        Decimal       @db.Decimal(14, 2)
+  installment_amount     Decimal       @db.Decimal(14, 2)
+  tenure_days            Int
+  cash_given_to_customer Decimal       @db.Decimal(14, 2)
+  repayment_type         RepaymentType // DAILY|WEEKLY|MONTHLY|CUSTOM
+  collection_day         String?
+  collection_interval    Int?
+  start_date             DateTime
+  expected_close_date    DateTime?
+  holiday_days           Int           @default(0)
+  status                 LoanStatus    @default(ACTIVE)
+  total_collected        Decimal       @default(0) @db.Decimal(14, 2)
+  outstanding_balance    Decimal       @db.Decimal(14, 2) // Running balance
+  default_outstanding    Decimal       @default(0) @db.Decimal(14, 2)
+  route_id               String?       @db.Uuid
+  collection_order       Int?
+  ledger_id              String?       @db.Uuid // Link to accounting ledger
+  notes                  String?
+  tally_reference_id     String?
+  created_by             String        @db.Uuid
+  approved_by            String?       @db.Uuid
+  temp_original_route_id String?       @db.Uuid
+  created_at             DateTime      @default(now())
+  updated_at             DateTime      @updatedAt
+
+  customer           Customer          @relation(fields: [customer_id], references: [id])
+  defaults           LoanDefault[]
+  holidays           LoanHoliday[]
+  collection_entries CollectionEntry[]
+  pending_list       PendingCollectionList[]
+}
+
+model LoanDefault {
+  id              String    @id @default(uuid()) @db.Uuid
+  loan_account_id String    @db.Uuid
+  default_date    DateTime
+  amount          Decimal   @db.Decimal(14, 2)
+  cleared         Boolean   @default(false)
+  cleared_date    DateTime?
+  cleared_amount  Decimal?  @db.Decimal(14, 2)
+  created_at      DateTime  @default(now())
+
+  loan_account LoanAccount @relation(fields: [loan_account_id], references: [id])
+}
+
+model LoanHoliday {
+  id              String   @id @default(uuid()) @db.Uuid
+  loan_account_id String   @db.Uuid
+  holiday_date    DateTime
+  added_by        String   @db.Uuid
+  created_at      DateTime @default(now())
+
+  loan_account LoanAccount @relation(fields: [loan_account_id], references: [id])
+}
+
+model Route {
+  id         String   @id @default(uuid()) @db.Uuid
+  route_name String
+  route_code String   @unique // R001, R002...
+  manager_id String?  @db.Uuid
+  status     String   @default("active")
+  created_at DateTime @default(now())
+
+  sessions CollectionSession[]
+}
+
+model CollectionSession {
+  id                   String        @id @default(uuid()) @db.Uuid
+  route_id             String        @db.Uuid
+  session_type         SessionType // COLLECTION|PENDING
+  session_time         SessionTime // MORNING|EVENING
+  assigned_employee_id String        @db.Uuid
+  status               SessionStatus @default(PENDING)
+  started_at           DateTime?
+  ended_at             DateTime?
+  total_collected      Decimal       @default(0) @db.Decimal(14, 2)
+  penalty_collected    Decimal       @default(0) @db.Decimal(14, 2)
+  assigned_by          String        @db.Uuid
+  force_ended_by       String?       @db.Uuid
+  session_date         DateTime      @default(now())
+  created_at           DateTime      @default(now())
+
+  route        Route             @relation(fields: [route_id], references: [id])
+  entries      CollectionEntry[]
+  pending_list PendingCollectionList[]
+}
+
+model CollectionEntry {
+  id                        String      @id @default(uuid()) @db.Uuid
+  session_id                String      @db.Uuid
+  loan_account_id           String      @db.Uuid
+  entry_type                String // installment|penalty
+  amount_collected          Decimal     @db.Decimal(14, 2)
+  refused_to_pay            Boolean     @default(false)
+  status                    EntryStatus @default(PENDING)
+  transferred_to_session_id String?     @db.Uuid
+  penalty_amount            Decimal?    @db.Decimal(14, 2)
+  penalty_set_by            String?     @db.Uuid
+  employee_lat              Decimal?    @db.Decimal(10, 8)
+  employee_lng              Decimal?    @db.Decimal(11, 8)
+  customer_lat              Decimal?    @db.Decimal(10, 8)
+  customer_lng              Decimal?    @db.Decimal(11, 8)
+  gps_distance_metres       Decimal?    @db.Decimal(10, 2)
+  gps_flagged               Boolean     @default(false)
+  verified_by               String?     @db.Uuid
+  verified_at               DateTime?
+  posted_by                 String?     @db.Uuid
+  posted_at                 DateTime?
+  collection_date           DateTime    @default(now())
+  created_at                DateTime    @default(now())
+
+  session      CollectionSession @relation(fields: [session_id], references: [id])
+  loan_account LoanAccount       @relation(fields: [loan_account_id], references: [id])
+}
+
+model PendingCollectionList {
+  id                        String   @id @default(uuid()) @db.Uuid
+  session_id                String   @db.Uuid
+  customer_id               String   @db.Uuid
+  loan_account_id           String   @db.Uuid
+  status                    String   @default("ACTIVE") // ACTIVE | TRANSFERRED
+  transferred_to_session_id String?  @db.Uuid
+  added_by                  String   @db.Uuid
+  created_at                DateTime @default(now())
+
+  session      CollectionSession @relation(fields: [session_id], references: [id])
+  customer     Customer          @relation(fields: [customer_id], references: [id])
+  loan_account LoanAccount       @relation(fields: [loan_account_id], references: [id])
+}
+
+// gps_live: ONE ROW PER EMPLOYEE — always UPDATE, never INSERT
+model GpsLive {
+  employee_id String   @id @db.Uuid
+  latitude    Decimal  @db.Decimal(10, 8)
+  longitude   Decimal  @db.Decimal(11, 8)
+  accuracy    Decimal? @db.Decimal(6, 2)
+  updated_at  DateTime @updatedAt
+
+  employee Employee @relation(fields: [employee_id], references: [id])
+}
+
+// gps_history: Only stored when employee moves > 50 metres
+// Auto-deleted after 30 days via scheduled job
+model GpsHistory {
+  id          String   @id @default(uuid()) @db.Uuid
+  employee_id String   @db.Uuid
+  latitude    Decimal  @db.Decimal(10, 8)
+  longitude   Decimal  @db.Decimal(11, 8)
+  recorded_at DateTime @default(now())
+
+  @@index([employee_id, recorded_at])
+}
+
+model FinancialYear {
+  id         String    @id @default(uuid()) @db.Uuid
+  year_label String    @unique // "2025-26"
+  start_date DateTime
+  end_date   DateTime
+  status     String    @default("active") // active|closed
+  closed_by  String?   @db.Uuid
+  closed_at  DateTime?
+}
+
+model AccountGroup {
+  id              String   @id @default(uuid()) @db.Uuid
+  name            String
+  parent_group_id String?  @db.Uuid
+  nature          String // asset|liability|income|expense|capital
+  created_by      String   @db.Uuid
+  created_at      DateTime @default(now())
+}
+
+model Ledger {
+  id                   String   @id @default(uuid()) @db.Uuid
+  name                 String
+  code                 String   @unique
+  group_id             String   @db.Uuid
+  opening_balance      Decimal  @default(0) @db.Decimal(14, 2)
+  opening_balance_type String   @default("cr") // dr|cr
+  current_balance      Decimal  @default(0) @db.Decimal(14, 2)
+  // CRITICAL: Updated on every posting — never recalculate from sum
+  financial_year_id    String   @db.Uuid
+  linked_entity_type   String? // customer|employee|loan_account
+  linked_entity_id     String?  @db.Uuid
+  status               String   @default("active")
+  created_by           String   @db.Uuid
+  created_at           DateTime @default(now())
+
+  voucher_lines VoucherLine[]
+}
+
+model Voucher {
+  id                String        @id @default(uuid()) @db.Uuid
+  voucher_number    String        @unique // RV-2526-001, PV-2526-001...
+  voucher_type      VoucherType // RECEIPT|PAYMENT|JOURNAL|CONTRA|OPENING_BALANCE
+  voucher_date      DateTime
+  financial_year_id String        @db.Uuid
+  narration         String?
+  status            VoucherStatus @default(PENDING) // PENDING|POSTED|DELETED
+  total_amount      Decimal       @db.Decimal(14, 2)
+  is_backdated      Boolean       @default(false)
+  created_by        String        @db.Uuid
+  created_at        DateTime      @default(now())
+  posted_by         String?       @db.Uuid
+  posted_at         DateTime?
+  deleted_by        String?       @db.Uuid
+  deleted_at        DateTime?
+  source_module     String? // collection|loan|manual
+  source_id         String?       @db.Uuid
+
+  lines       VoucherLine[]
+  audit_trail VoucherAudit[]
+
+  @@index([voucher_date])
+  @@index([financial_year_id])
+  @@index([status])
+}
+
+model VoucherLine {
+  id         String  @id @default(uuid()) @db.Uuid
+  voucher_id String  @db.Uuid
+  ledger_id  String  @db.Uuid
+  dr_cr      String // dr|cr
+  amount     Decimal @db.Decimal(14, 2)
+  narration  String?
+  sort_order Int     @default(0)
+
+  voucher Voucher @relation(fields: [voucher_id], references: [id])
+  ledger  Ledger  @relation(fields: [ledger_id], references: [id])
+
+  @@index([ledger_id])
+  @@index([voucher_id])
+}
+
+model VoucherAudit {
+  id            String   @id @default(uuid()) @db.Uuid
+  voucher_id    String   @db.Uuid
+  action        String // created|edited|posted|deleted
+  changed_by    String   @db.Uuid
+  changed_at    DateTime @default(now())
+  previous_data Json?
+  new_data      Json?
+
+  voucher Voucher @relation(fields: [voucher_id], references: [id])
+}
+
+model Lead {
+  id                       String   @id @default(uuid()) @db.Uuid
+  lead_id                  String   @unique // LD001...
+  full_name                String
+  phone_numbers            Json
+  shop_name                String
+  shop_address             String
+  business_type            String
+  loan_amount_interested   Decimal? @db.Decimal(14, 2)
+  notes                    String?
+  status                   String   @default("normal") // normal|converted|rejected
+  added_by                 String   @db.Uuid
+  converted_to_customer_id String?  @db.Uuid
+  created_at               DateTime @default(now())
+  updated_at               DateTime @updatedAt
+
+  added_by_employee Employee @relation("LeadAddedBy", fields: [added_by], references: [id])
+}
+
+model Notification {
+  id                  String   @id @default(uuid()) @db.Uuid
+  recipient_id        String   @db.Uuid
+  type                String
+  title               String
+  body                String
+  read                Boolean  @default(false)
+  related_entity_type String?
+  related_entity_id   String?  @db.Uuid
+  created_at          DateTime @default(now())
+  // Auto-deleted after 30 days via scheduled job
+
+  @@index([recipient_id, read])
+}
+
+model SuspiciousActivityLog {
+  id                  String    @id @default(uuid()) @db.Uuid
+  employee_id         String    @db.Uuid
+  collection_entry_id String    @db.Uuid
+  loan_account_id     String    @db.Uuid
+  employee_lat        Decimal   @db.Decimal(10, 8)
+  employee_lng        Decimal   @db.Decimal(11, 8)
+  customer_lat        Decimal   @db.Decimal(10, 8)
+  customer_lng        Decimal   @db.Decimal(11, 8)
+  distance_metres     Decimal   @db.Decimal(10, 2)
+  flagged_at          DateTime  @default(now())
+  reviewed            Boolean   @default(false)
+  reviewed_by         String?   @db.Uuid
+  reviewed_at         DateTime?
+}
+
+model CashVerification {
+  id                String   @id @default(uuid()) @db.Uuid
+  verification_date DateTime
+  physical_cash     Decimal  @db.Decimal(14, 2)
+  book_balance      Decimal  @db.Decimal(14, 2)
+  difference        Decimal  @db.Decimal(14, 2) // Computed: physical - book
+  entered_by        String   @db.Uuid
+  created_at        DateTime @default(now())
+}
+
+model SystemSetting {
+  key        String   @id
+  value      String
+  updated_by String   @db.Uuid
+  updated_at DateTime @updatedAt
+}

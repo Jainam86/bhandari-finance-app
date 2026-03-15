@@ -1,0 +1,2075 @@
+Bhandari Finance | Master TRD v1.1 | Confidential
+Page 1
+ BHANDARI FINANCE
+ Daily Finance Business Super App
+ MASTER TECHNICAL REQUIREMENTS DOCUMENT (TRD)
+ Version 1.1 | Production Grade | Confidential
+ Generated: March 14, 2026
+ 11 Modules
+ 8 Roles
+ 1 City
+ 10-20 Staff
+ Complete Business App
+ Full Access Control
+ Nanded, Maharashtra
+ 500-700 Customers
+PURPOSE: This document is the single source of truth for building the Bhandari Finance Super App. It contains the
+complete technology stack with justifications, full database schema with every table and column, API architecture, security
+requirements, performance optimisations, deployment plan, and build order. Every decision is made with a production-grade
+financial application in mind. No compromises on data integrity, security, or reliability.
+CRITICAL: Supabase is currently DNS-blocked by Indian ISPs including Jio, JioFiber, and Airtel as of March 2026. The
+entire stack in this document is designed without Supabase. All infrastructure is self-managed and India-reliable.
+
+Bhandari Finance | Master TRD v1.1 | Confidential
+Page 2
+Document Changelog
+Version
+Date
+Changes Made
+v1.0
+March 13, 2026
+Initial release. Full tech stack decisions with rejection rationale, complete database schema in
+Prisma format, 60+ API endpoints, auth and RBAC design, security requirements, performance
+benchmarks, Decimal.js money handling, Socket.io real-time design, Cloudinary/FCM/Maps
+setup, deployment architecture, 10-phase build order, 15 critical rules.
+v1.1
+March 15, 2026
+4 updates: (1) Build tool — Antigravity IDE selected, Section 3.2 added with usage strategy and
+200-500 line task sizing guidance. (2) Neon cold start — PgBouncer pooled connection string
+mandated, scale-to-zero disable at go-live documented, Section 9.5 added. (3) Offline support
+— accepted as v1 known limitation, "No Internet" banner required, IndexedDB queue deferred
+to v2, Section 9.6 added. (4) GPS background tracking — PWA with persistent notification
+chosen, full vite-plugin-pwa config and service worker notification code added, iOS limitation
+documented, React Native v2 path noted, Section 9.7 added. PWA added to tech stack table in
+Section 3.
+This document is versioned. Every change is logged above with date and full description. Always confirm you are using the
+latest version before starting any development work. Version number appears on the cover page and in the footer of every
+page.
+
+Bhandari Finance | Master TRD v1.1 | Confidential
+Page 3
+Table of Contents
+1. Project Overview
+2. Why This Stack — Decision Rationale
+2.x What We Rejected and Why
+2.x What We Chose and Why
+3. Final Technology Stack
+4. Architecture Overview
+4.x System Architecture Diagram
+4.x Data Flow
+4.x Real-Time Architecture
+5. Database Design
+5.x Design Principles
+5.x Complete Table Schemas
+5.x Indexes
+5.x Transactions Policy
+6. API Architecture
+6.x API Design Principles
+6.x Complete Endpoint Reference
+6.x Request/Response Standards
+6.x Error Handling
+7. Authentication and Authorization
+7.x Authentication Flow
+7.x Role-Based Access Control
+7.x Row Level Security
+8. Security Requirements
+9. Performance Requirements
+9.x GPS Optimisation
+9.x Accounting Optimisation
+9.x Database Indexes
+10. Money and Decimal Handling
+11. Real-Time System
+12. File Storage
+13. Push Notifications
+14. GPS and Maps
+15. Deployment Architecture
+15.x Infrastructure Setup
+15.x Environment Variables
+15.x CI/CD Pipeline
+16. Build Order and Phases
+17. Module Summary
+
+Bhandari Finance | Master TRD v1.1 | Confidential
+Page 4
+18. Critical Rules for Developers
+
+Bhandari Finance | Master TRD v1.1 | Confidential
+Page 5
+1. Project Overview
+The Bhandari Finance Super App is a full-stack, production-grade internal business management application for a
+daily finance and loan collection business operating in Nanded, Maharashtra. It replaces all manual paper-based
+processes and Tally Prime for day-to-day operations. The application is used by 10-20 staff members across 8 distinct
+roles.
+Property
+Value
+Business Type
+Daily finance — loan disbursement and daily/weekly/monthly cash collection
+Location
+Nanded, Maharashtra, India
+Users
+10-20 employees across 8 roles
+Customers
+500-700 active loan customers
+Daily Transactions
+800-1,000 collection entries per day
+GPS Data
+~24,000 pings per day across 20 employees
+Data Sensitivity
+HIGH — financial records, Aadhaar, PAN, loan data, GPS surveillance
+App Type
+Internal business app — laptop (primary) and mobile (field staff)
+Languages
+Bilingual — English and Hindi/Marathi
+Financial Year
+April 1 to March 31 (Indian standard)
+Accounting Standard
+Double-entry bookkeeping — Tally Prime-equivalent interface
+1.1 The 11 Modules
+#
+Module
+Primary Users
+Complexity
+1
+Customer Management
+Backend, Accountant, Owner
+Medium
+2
+Loan Management
+Accountant, Owner
+High
+3
+Collection
+Collection Guy, Cashier, Accountant, Manager
+High
+4
+Pending Collection
+Pending Guy, Manager, Cashier, Accountant
+High
+5
+Employee Management
+Owner, Accountant
+Medium
+6
+Accounting
+Accountant, Cashier, Owner
+Very High
+7
+Marketing
+Marketing Employee, Manager, Owner
+Low
+8
+Manager
+Route Manager, Owner
+Medium
+9
+Admin / Owner
+Owner
+High
+10
+GPS Tracking
+Owner, Route Manager
+High
+11
+Notifications
+All Roles
+Medium
+
+Bhandari Finance | Master TRD v1.1 | Confidential
+Page 6
+2. Why This Stack — Decision Rationale
+Every technology decision in this document was made by weighing reliability, India-specific infrastructure risks,
+long-term maintainability, and the ability for AI-assisted tools to build correctly. This section documents what was
+rejected and why — so no future developer can accidentally reintroduce a rejected technology.
+2.1 What We Rejected and Why
+Technology
+Rejected Reason
+Risk Level
+Supabase (all-in-one)
+DNS-blocked by Indian ISPs including Jio, JioFiber, and Airtel as of March
+2026. Any app built on Supabase is currently inaccessible in India.
+Catastrophic for a production financial app.
+CRITICAL
+Next.js App Router
+App Router response time is 80-130ms vs Pages Router 14ms. Multiple
+reported security vulnerabilities in React Server Components (high-severity
+DoS, medium-severity source code exposure) in versions 13-16 as of 2025.
+HIGH
+Vercel Hosting
+Known memory leak issues in production Node.js deployments.
+Unpredictable billing at scale. Tightly coupled to Next.js ecosystem which we
+are not using.
+MEDIUM
+Plain JavaScript
+No type safety for financial calculations. A simple type error can record
+wrong rupee amounts. TypeScript adoption reduces production bugs by
+40-60% in financial applications per industry data.
+HIGH
+Raw SQL without ORM
+One typo in a hand-written SQL query touching loan accounts or vouchers
+can corrupt financial data. Prisma provides type-safe, validated queries
+generated from schema.
+HIGH
+No runtime validation
+TypeScript catches compile-time errors but not runtime data from external
+sources. Without Zod, a malformed API request could insert corrupt data into
+accounting tables.
+HIGH
+Floating point for money
+0.1 + 0.2 = 0.30000000000000004 in JavaScript/TypeScript. Every rupee
+calculation must use Decimal.js to avoid accumulating rounding errors
+across thousands of daily transactions.
+CRITICAL
+2.2 What We Chose and Why
+Technology
+Chosen Reason
+TypeScript throughout
+Type safety for all financial data. Catches money calculation errors at compile time. Industry
+standard for production financial applications in 2025.
+React 18 + Vite
+Battle-tested, stable, zero known security vulnerabilities. Vite gives 10-100x faster development
+builds than webpack. Used by billions of users in production.
+Node.js + Express
+Most widely deployed backend for financial APIs. Excellent TypeScript support. Claude Code
+builds Express APIs reliably. Stable, predictable, well-documented.
+PostgreSQL on Neon
+ACID-compliant — every transaction is atomic, consistent, isolated, and durable. The most trusted
+relational database for financial data. Neon is AWS-hosted — never blocked in India. Free tier
+sufficient for development.
+Prisma ORM
+Generates fully typed database client from schema. Handles migrations. Supports PostgreSQL
+transactions natively — critical for accounting operations.
+Zod validation
+Runtime validation on every API request. Data that does not match the schema is rejected before
+touching the database. Defense in depth for financial data.
+
+Bhandari Finance | Master TRD v1.1 | Confidential
+Page 7
+Technology
+Chosen Reason
+Decimal.js
+Exact decimal arithmetic for all rupee amounts. No floating point errors. Standard library in fintech
+applications worldwide.
+Socket.io
+Self-hosted real-time communication. Runs on our own Node.js server. No external dependency,
+no blocking risk. Powers GPS live map, collection updates, notifications.
+Railway hosting
+Hosts both frontend and backend on one platform. Simple GitHub auto-deploy. Predictable pricing.
+No cold starts. Better Node.js support than Vercel.
+Cloudinary
+Document and photo storage. Google-backed CDN. Never blocked in India. Free tier handles
+Aadhaar, PAN, and employee/customer photos.
+Firebase FCM
+Google-backed push notification service. Completely free. Works on Android and iOS even when
+app is closed. Never blocked in India.
+
+Bhandari Finance | Master TRD v1.1 | Confidential
+Page 8
+3. Final Technology Stack
+Layer
+Technology
+Version
+Purpose
+Cost
+Language
+TypeScript
+5.x
+Type safety across entire codebase
+Free
+Frontend
+React + Vite
+18.x / 5.x
+UI for laptop and mobile browser
+Free
+PWA
+vite-plugin-pwa
+Latest
+Installable app for field staff — enables
+persistent GPS notification
+Free
+Styling
+Tailwind CSS
+3.x
+Utility-first responsive styling
+Free
+UI Components
+shadcn/ui
+Latest
+Production-ready accessible components
+Free
+Server State
+TanStack Query
+5.x
+Server data caching, loading states,
+background refresh
+Free
+UI State
+Zustand
+4.x
+Lightweight global UI state management
+Free
+Backend
+Node.js + Express
+20 LTS /
+4.x
+REST API server with TypeScript
+Free
+Database
+PostgreSQL via Neon
+16.x
+Primary database — ACID compliant,
+AWS-hosted
+Free →
+~Rs850/mo
+ORM
+Prisma
+5.x
+Type-safe DB client, migrations,
+transactions
+Free
+Runtime Validation
+Zod
+3.x
+Schema validation on all API inputs
+Free
+Authentication
+JWT + bcrypt
+Latest
+Self-hosted auth, zero external dependency
+Free
+Money Math
+Decimal.js
+10.x
+Exact rupee arithmetic, no float errors
+Free
+Real-Time
+Socket.io
+4.x
+Live GPS, collection updates, notifications
+Free
+File Storage
+Cloudinary
+Latest
+Documents, photos, employee/customer
+files
+Free
+Maps
+Google Maps API
+Latest
+Live GPS map, route replay, location picker
+Pay-as-use
+~Rs0
+Push Notifications
+Firebase FCM
+Latest
+Push notifications Android + iOS, free
+Free
+Hosting
+Railway
+Latest
+Frontend + Backend on one platform
+~Rs850/mo
+Code Backup
+GitHub
+Latest
+Version control, auto-deploy trigger
+Free
+Monitoring
+Sentry
+Latest
+Live error tracking, performance monitoring
+Free
+3.1 Development vs Production Cost
+Phase
+Tools
+Monthly Cost
+Development (now)
+All tools on free tiers — Railway free, Neon free (use pooled connection string), all
+others free
+Rs 0
+Go-Live
+Railway starter + Neon paid tier (disable scale-to-zero)
+~Rs 850/month
+Growth (1,000+
+customers)
+Railway pro + Neon paid tier
+~Rs 3,500/month
+3.2 Build Tool Decision
+
+Bhandari Finance | Master TRD v1.1 | Confidential
+Page 9
+DECISION: Antigravity IDE (free) selected as the build tool for v1. Antigravity is an agent-first IDE built on a VS Code fork. It
+supports Claude Sonnet 4.6 as the AI model, runs multiple agents in parallel (Manager View), and is completely free during
+public preview. Limitation: best suited for up to ~1,000 lines per agent task — build in small focused phases to work within
+this constraint.
+ IDE: Antigravity — download from antigravity.google
+ 
+ Model: Set to Claude Sonnet 4.6 inside Antigravity settings
+ 
+ Strategy: Build one module at a time in focused agent tasks
+ 
+ Each agent task should target 200-500 lines maximum for best reliability
+ 
+ Use Manager View to run parallel agents on independent features
+ 
+ All PRD documents and this TRD must be attached to every agent session
+ 
+Bhandari Finance | Master TRD v1.1 | Confidential
+Page 10
+4. Architecture Overview
+4.1 System Architecture
+The application follows a clean separation of concerns: React frontend served as static files, Node.js/Express backend
+as the API layer, PostgreSQL as the database, with Socket.io for real-time communication. All components are
+deployed on Railway under the same project. The architecture is a well-structured monolith — not microservices.
+Microservices would add unnecessary operational complexity for a 10-20 person team.
+■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■
+■ EMPLOYEE DEVICES ■
+■ Laptop (Owner, Accountant, Manager) Mobile (Field Staff) ■
+■ React App in Browser React App in Browser ■
+■ TanStack Query + Zustand TanStack Query ■
+■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■
+■ HTTPS + WSS (WebSocket)
+■■■■■■■■■■■■■■■■■■■■■■■▼■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■
+■ RAILWAY — BACKEND SERVICE ■
+■ Node.js + Express + TypeScript ■
+■ ■■■ REST API Routes (/api/v1/*) ■
+■ ■■■ Socket.io Server (real-time GPS, collections) ■
+■ ■■■ JWT Auth Middleware ■
+■ ■■■ Zod Validation Middleware ■
+■ ■■■ Prisma ORM (type-safe DB access) ■
+■ ■■■ Decimal.js (all money calculations) ■
+■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■
+■ ■
+■■■■■■■▼■■■■■■■■ ■■■■■■■■■■■■■■▼■■■■■■■■■■■■■■■■■■■■■■■■■■■■■
+■ NEON DB ■ ■ EXTERNAL SERVICES ■
+■ PostgreSQL ■ ■ Cloudinary (documents + photos) ■
+■ (AWS-hosted) ■ ■ Firebase FCM (push notifications) ■
+■ Prisma ORM ■ ■ Google Maps API (GPS, maps, geocoding) ■
+■ ACID txns ■ ■ Sentry (error monitoring) ■
+■■■■■■■■■■■■■■■■ ■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■
+4.2 Repository Structure
+
+Bhandari Finance | Master TRD v1.1 | Confidential
+Page 11
+bhandari-finance-app/
+■■■ frontend/ # React + Vite app
+■ ■■■ src/
+■ ■ ■■■ components/ # Shared UI components (shadcn/ui based)
+■ ■ ■■■ pages/ # One folder per module
+■ ■ ■ ■■■ auth/
+■ ■ ■ ■■■ customers/
+■ ■ ■ ■■■ loans/
+■ ■ ■ ■■■ collection/
+■ ■ ■ ■■■ pending/
+■ ■ ■ ■■■ employees/
+■ ■ ■ ■■■ accounting/
+■ ■ ■ ■■■ marketing/
+■ ■ ■ ■■■ manager/
+■ ■ ■ ■■■ admin/
+■ ■ ■ ■■■ gps/
+■ ■ ■ ■■■ notifications/
+■ ■ ■■■ hooks/ # Custom React hooks
+■ ■ ■■■ store/ # Zustand stores (UI state only)
+■ ■ ■■■ queries/ # TanStack Query definitions
+■ ■ ■■■ lib/ # API client, socket client, utils
+■ ■ ■■■ types/ # Shared TypeScript types
+■ ■ ■■■ i18n/ # English + Hindi/Marathi translations
+■ ■■■ vite.config.ts
+■■■ backend/
+■ ■■■ src/
+■ ■ ■■■ routes/ # One file per module
+■ ■ ■■■ middleware/ # auth, validation, error handling
+■ ■ ■■■ services/ # Business logic per module
+■ ■ ■■■ socket/ # Socket.io event handlers
+■ ■ ■■■ utils/ # money.ts (Decimal.js), helpers
+■ ■ ■■■ types/ # Shared types
+■ ■■■ tsconfig.json
+■■■ prisma/
+■ ■■■ schema.prisma # Single source of truth for DB schema
+■ ■■■ migrations/ # Auto-generated migration files
+■■■ shared/ # Types shared between frontend and backend
+■ ■■■ zod-schemas.ts # Zod schemas used by both sides
+■■■ README.md
+
+Bhandari Finance | Master TRD v1.1 | Confidential
+Page 12
+5. Database Design
+5.1 Design Principles
+ Every table has created_at and updated_at timestamps — automatic via Prisma
+ 
+ Every financial record is soft-deleted only — never physically removed
+ 
+ All accounting operations use PostgreSQL transactions — never partial entries
+ 
+ Running balances on all ledgers — never recalculate from sum of transactions
+ 
+ All IDs are UUIDs — no sequential integers that can be guessed
+ 
+ Human-readable IDs (CU001, LA001, EMP001) stored separately from UUIDs
+ 
+ All money amounts stored as DECIMAL(14,2) — never FLOAT or INTEGER
+ 
+ GPS history partitioned by month, auto-deleted after 30 days
+ 
+ All sensitive documents stored in Cloudinary — only URLs in database
+ 
+5.2 Complete Table Schemas
+All schemas written in Prisma Schema Language. This is the single source of truth.
+employees
+model Employee {
+id String @id @default(uuid())
+emp_id String @unique // EMP001, EMP002...
+full_name String
+dob DateTime?
+role Role // Enum: ADMIN|BACKEND|CASHIER|ACCOUNTANT|MARKETING|ROUTE_MANAGER|COLLECTION_GUY|PENDING_GUY
+status EmpStatus @default(ACTIVE) // ACTIVE|INACTIVE|TERMINATED
+phone_numbers Json // Array of phone strings
+house_address String?
+shop_address String?
+house_location String? // Google Maps link or lat,lng
+shop_location String?
+joining_date DateTime
+religion String?
+notes String?
+password_hash String // bcrypt hash — never store plain text
+last_login DateTime?
+route_id String? // For managers — assigned route
+created_by String? @db.Uuid
+approved_by String? @db.Uuid
+created_at DateTime @default(now())
+updated_at DateTime @updatedAt
+// Relations
+documents EmployeeDocument[]
+role_history EmployeeRoleHistory[]
+gps_live GpsLive?
+}
+employee_role_history
+
+Bhandari Finance | Master TRD v1.1 | Confidential
+Page 13
+model EmployeeRoleHistory {
+id String @id @default(uuid())
+employee_id String @db.Uuid
+previous_role Role
+new_role Role
+changed_by String @db.Uuid
+notes String?
+changed_at DateTime @default(now())
+}
+employee_documents
+model EmployeeDocument {
+id String @id @default(uuid())
+employee_id String @db.Uuid
+doc_type String // aadhaar|pan|bank_statement|shop_act|cheque|face_photo|house_photo
+cloudinary_url String // Full Cloudinary secure URL
+cloudinary_id String // For deletion from Cloudinary
+uploaded_by String @db.Uuid
+uploaded_at DateTime @default(now())
+}
+customers
+
+Bhandari Finance | Master TRD v1.1 | Confidential
+Page 14
+model Customer {
+id String @id @default(uuid())
+customer_id String @unique // CU001, CU002...
+full_name String
+dob DateTime?
+occupation String?
+business_type String?
+religion String?
+area String?
+zone String?
+route_id String? @db.Uuid
+opening_date DateTime @default(now())
+status CustomerStatus @default(ACTIVE)
+// ACTIVE|INACTIVE|DEFAULTER|CLOSED|BLACKLISTED
+referral_type String? // customer|employee|manual
+referral_id String? @db.Uuid
+referral_name String?
+marketing_employee_id String? @db.Uuid
+document_collector_id String? @db.Uuid
+form_filled_by_id String? @db.Uuid
+notes String?
+phone_numbers Json // Array of phone strings
+house_address String?
+shop_address String?
+house_location String?
+shop_location String?
+tally_reference_id String? // Migration mapping
+blacklist_override_by String? @db.Uuid
+blacklist_override_at DateTime?
+created_by String @db.Uuid
+approved_by String? @db.Uuid
+created_at DateTime @default(now())
+updated_at DateTime @updatedAt
+loan_accounts LoanAccount[]
+documents CustomerDocument[]
+}
+loan_accounts
+
+Bhandari Finance | Master TRD v1.1 | Confidential
+Page 15
+model LoanAccount {
+id String @id @default(uuid())
+loan_account_number String @unique // LA001, LA002...
+customer_id String @db.Uuid
+loan_amount Decimal @db.Decimal(14,2)
+interest_rate Decimal @db.Decimal(5,2)
+interest_amount Decimal @db.Decimal(14,2)
+installment_amount Decimal @db.Decimal(14,2)
+tenure_days Int
+cash_given_to_customer Decimal @db.Decimal(14,2)
+repayment_type RepaymentType // DAILY|WEEKLY|MONTHLY|CUSTOM
+collection_day String?
+collection_interval Int?
+start_date DateTime
+expected_close_date DateTime?
+holiday_days Int @default(0)
+status LoanStatus @default(ACTIVE) // ACTIVE|CLOSED
+total_collected Decimal @db.Decimal(14,2) @default(0)
+outstanding_balance Decimal @db.Decimal(14,2) // Running balance
+default_outstanding Decimal @db.Decimal(14,2) @default(0)
+route_id String? @db.Uuid
+collection_order Int?
+ledger_id String? @db.Uuid // Link to accounting ledger
+notes String?
+tally_reference_id String?
+created_by String @db.Uuid
+approved_by String? @db.Uuid
+created_at DateTime @default(now())
+updated_at DateTime @updatedAt
+defaults LoanDefault[]
+holidays LoanHoliday[]
+collection_entries CollectionEntry[]
+}
+loan_defaults
+model LoanDefault {
+id String @id @default(uuid())
+loan_account_id String @db.Uuid
+default_date DateTime
+amount Decimal @db.Decimal(14,2)
+cleared Boolean @default(false)
+cleared_date DateTime?
+cleared_amount Decimal? @db.Decimal(14,2)
+created_at DateTime @default(now())
+}
+routes
+model Route {
+id String @id @default(uuid())
+route_name String
+route_code String @unique // R001, R002...
+manager_id String? @db.Uuid
+status String @default("active")
+created_at DateTime @default(now())
+}
+
+Bhandari Finance | Master TRD v1.1 | Confidential
+Page 16
+collection_sessions
+model CollectionSession {
+id String @id @default(uuid())
+route_id String @db.Uuid
+session_type SessionType // COLLECTION|PENDING
+session_time SessionTime // MORNING|EVENING
+assigned_employee_id String @db.Uuid
+status SessionStatus @default(PENDING)
+// PENDING|ACTIVE|COMPLETED|FORCE_ENDED
+started_at DateTime?
+ended_at DateTime?
+total_collected Decimal @db.Decimal(14,2) @default(0)
+penalty_collected Decimal @db.Decimal(14,2) @default(0)
+assigned_by String @db.Uuid
+force_ended_by String? @db.Uuid
+session_date DateTime @default(now())
+created_at DateTime @default(now())
+entries CollectionEntry[]
+pending_list PendingCollectionList[]
+}
+collection_entries
+model CollectionEntry {
+id String @id @default(uuid())
+session_id String @db.Uuid
+loan_account_id String @db.Uuid
+entry_type String // installment|penalty
+amount_collected Decimal @db.Decimal(14,2)
+refused_to_pay Boolean @default(false)
+status EntryStatus @default(PENDING)
+// PENDING|VERIFIED|POSTED
+transferred_to_session_id String? @db.Uuid
+penalty_amount Decimal? @db.Decimal(14,2)
+penalty_set_by String? @db.Uuid
+// GPS verification fields
+employee_lat Decimal? @db.Decimal(10,8)
+employee_lng Decimal? @db.Decimal(11,8)
+customer_lat Decimal? @db.Decimal(10,8)
+customer_lng Decimal? @db.Decimal(11,8)
+gps_distance_metres Decimal? @db.Decimal(10,2)
+gps_flagged Boolean @default(false)
+verified_by String? @db.Uuid
+verified_at DateTime?
+posted_by String? @db.Uuid
+posted_at DateTime?
+collection_date DateTime @default(now())
+created_at DateTime @default(now())
+}
+GPS Tables
+
+Bhandari Finance | Master TRD v1.1 | Confidential
+Page 17
+// gps_live: ONE ROW PER EMPLOYEE — always UPDATE, never INSERT
+model GpsLive {
+employee_id String @id @db.Uuid
+latitude Decimal @db.Decimal(10,8)
+longitude Decimal @db.Decimal(11,8)
+accuracy Decimal? @db.Decimal(6,2)
+updated_at DateTime @updatedAt
+}
+// gps_history: Only stored when employee moves > 50 metres
+// Auto-deleted after 30 days via scheduled job
+model GpsHistory {
+id String @id @default(uuid())
+employee_id String @db.Uuid
+latitude Decimal @db.Decimal(10,8)
+longitude Decimal @db.Decimal(11,8)
+recorded_at DateTime @default(now())
+// Index: (employee_id, recorded_at) for fast route replay
+}
+Accounting Tables — Part 1 (FinancialYear, AccountGroup, Ledger)
+model FinancialYear {
+id String @id @default(uuid())
+year_label String @unique // "2025-26"
+start_date DateTime
+end_date DateTime
+status String @default("active") // active|closed
+closed_by String? @db.Uuid
+closed_at DateTime?
+}
+model AccountGroup {
+id String @id @default(uuid())
+name String
+parent_group_id String? @db.Uuid
+nature String // asset|liability|income|expense|capital
+created_by String @db.Uuid
+created_at DateTime @default(now())
+}
+model Ledger {
+id String @id @default(uuid())
+name String
+code String @unique
+group_id String @db.Uuid
+opening_balance Decimal @db.Decimal(14,2) @default(0)
+opening_balance_type String @default("cr") // dr|cr
+current_balance Decimal @db.Decimal(14,2) @default(0)
+// CRITICAL: Updated on every posting — never recalculate from sum
+financial_year_id String @db.Uuid
+linked_entity_type String? // customer|employee|loan_account
+linked_entity_id String? @db.Uuid
+status String @default("active")
+created_by String @db.Uuid
+created_at DateTime @default(now())
+}
+Accounting Tables — Part 2 (Voucher, VoucherLine, VoucherAudit)
+
+Bhandari Finance | Master TRD v1.1 | Confidential
+Page 18
+model Voucher {
+id String @id @default(uuid())
+voucher_number String @unique // RV-2526-001, PV-2526-001...
+voucher_type VoucherType // RECEIPT|PAYMENT|JOURNAL|CONTRA|OPENING_BALANCE
+voucher_date DateTime
+financial_year_id String @db.Uuid
+narration String?
+status VoucherStatus @default(PENDING) // PENDING|POSTED|DELETED
+total_amount Decimal @db.Decimal(14,2)
+is_backdated Boolean @default(false)
+created_by String @db.Uuid
+created_at DateTime @default(now())
+posted_by String? @db.Uuid
+posted_at DateTime?
+deleted_by String? @db.Uuid
+deleted_at DateTime?
+source_module String? // collection|loan|manual
+source_id String? @db.Uuid
+lines VoucherLine[]
+audit_trail VoucherAudit[]
+}
+model VoucherLine {
+id String @id @default(uuid())
+voucher_id String @db.Uuid
+ledger_id String @db.Uuid
+dr_cr String // dr|cr
+amount Decimal @db.Decimal(14,2)
+narration String?
+sort_order Int @default(0)
+}
+model VoucherAudit {
+id String @id @default(uuid())
+voucher_id String @db.Uuid
+action String // created|edited|posted|deleted
+changed_by String @db.Uuid
+changed_at DateTime @default(now())
+previous_data Json?
+new_data Json?
+}
+Remaining Tables
+
+Bhandari Finance | Master TRD v1.1 | Confidential
+Page 19
+model Lead {
+id String @id @default(uuid())
+lead_id String @unique // LD001...
+full_name String
+phone_numbers Json
+shop_name String
+shop_address String
+business_type String
+loan_amount_interested Decimal? @db.Decimal(14,2)
+notes String?
+status String @default("normal") // normal|converted|rejected
+added_by String @db.Uuid
+converted_to_customer_id String? @db.Uuid
+created_at DateTime @default(now())
+updated_at DateTime @updatedAt
+}
+model Notification {
+id String @id @default(uuid())
+recipient_id String @db.Uuid
+type String
+title String
+body String
+read Boolean @default(false)
+related_entity_type String?
+related_entity_id String? @db.Uuid
+created_at DateTime @default(now())
+// Auto-deleted after 30 days via scheduled job
+}
+model SuspiciousActivityLog {
+id String @id @default(uuid())
+employee_id String @db.Uuid
+collection_entry_id String @db.Uuid
+loan_account_id String @db.Uuid
+employee_lat Decimal @db.Decimal(10,8)
+employee_lng Decimal @db.Decimal(11,8)
+customer_lat Decimal @db.Decimal(10,8)
+customer_lng Decimal @db.Decimal(11,8)
+distance_metres Decimal @db.Decimal(10,2)
+flagged_at DateTime @default(now())
+reviewed Boolean @default(false)
+reviewed_by String? @db.Uuid
+reviewed_at DateTime?
+}
+model CashVerification {
+id String @id @default(uuid())
+verification_date DateTime
+physical_cash Decimal @db.Decimal(14,2)
+book_balance Decimal @db.Decimal(14,2)
+difference Decimal @db.Decimal(14,2) // Computed: physical - book
+entered_by String @db.Uuid
+created_at DateTime @default(now())
+}
+model SystemSetting {
+key String @id
+value String
+updated_by String @db.Uuid
+updated_at DateTime @updatedAt
+}
+
+Bhandari Finance | Master TRD v1.1 | Confidential
+Page 20
+5.3 Critical Database Indexes
+-- Customer performance
+CREATE INDEX idx_customers_customer_id ON customers(customer_id);
+CREATE INDEX idx_customers_status ON customers(status);
+CREATE INDEX idx_customers_route_id ON customers(route_id);
+-- Loan account lookups
+CREATE INDEX idx_loans_customer_id ON loan_accounts(customer_id);
+CREATE INDEX idx_loans_status ON loan_accounts(status);
+CREATE INDEX idx_loans_route_id ON loan_accounts(route_id);
+-- Collection performance
+CREATE INDEX idx_entries_session_id ON collection_entries(session_id);
+CREATE INDEX idx_entries_date ON collection_entries(collection_date);
+CREATE INDEX idx_entries_loan_id ON collection_entries(loan_account_id);
+CREATE INDEX idx_entries_gps_flagged ON collection_entries(gps_flagged) WHERE gps_flagged = true;
+-- Accounting performance (most critical)
+CREATE INDEX idx_vouchers_date ON vouchers(voucher_date);
+CREATE INDEX idx_vouchers_fy ON vouchers(financial_year_id);
+CREATE INDEX idx_vouchers_status ON vouchers(status);
+CREATE INDEX idx_voucher_lines_ledger ON voucher_lines(ledger_id);
+CREATE INDEX idx_voucher_lines_voucher ON voucher_lines(voucher_id);
+-- GPS performance (most frequent write)
+CREATE INDEX idx_gps_history_emp_date ON gps_history(employee_id, recorded_at);
+-- Notification performance
+CREATE INDEX idx_notifications_recipient ON notifications(recipient_id, read);
+5.4 Transaction Policy — Accounting Operations
+CRITICAL: Every operation that touches multiple accounting tables MUST be wrapped in a Prisma transaction. If any step
+fails — everything rolls back. No partial accounting entries are ever acceptable in a financial system.
+
+Bhandari Finance | Master TRD v1.1 | Confidential
+Page 21
+// Example: Post a voucher (touches vouchers + voucher_lines + ledgers)
+const result = await prisma.$transaction(async (tx) => {
+// 1. Update voucher status to POSTED
+const voucher = await tx.voucher.update({
+where: { id: voucherId },
+data: { status: "POSTED", posted_by: userId, posted_at: new Date() }
+});
+// 2. Update running balance on each affected ledger
+for (const line of voucher.lines) {
+const delta = line.dr_cr === "dr"
+? new Decimal(line.amount)
+: new Decimal(line.amount).negated();
+await tx.ledger.update({
+where: { id: line.ledger_id },
+data: { current_balance: { increment: delta.toNumber() } }
+});
+}
+// 3. Write audit trail
+await tx.voucherAudit.create({ data: { ... } });
+return voucher;
+});
+// If ANY step throws — ALL changes are rolled back automatically
+
+Bhandari Finance | Master TRD v1.1 | Confidential
+Page 22
+6. API Architecture
+6.1 API Design Principles
+ All routes prefixed with /api/v1/ — versioned from day one
+ 
+ Every request validated with Zod schema before business logic runs
+ 
+ Every response is typed — TypeScript interfaces for all API responses
+ 
+ HTTP status codes used correctly — 200, 201, 400, 401, 403, 404, 409, 500
+ 
+ Errors return consistent JSON: { success: false, error: string, code: string }
+ 
+ Successful responses return: { success: true, data: T }
+ 
+ Pagination on all list endpoints — default 50 records, max 100
+ 
+ All money amounts returned as strings from API — never floats
+ 
+6.2 Complete Endpoint Reference
+Module
+Metho
+d
+Endpoint
+Description
+Auth
+Auth
+POST
+/auth/login
+Login with emp_id + password
+Public
+Auth
+POST
+/auth/logout
+Invalidate token
+Any
+Auth
+POST
+/auth/refresh
+Refresh JWT token
+Any
+Employees
+GET
+/employees
+List all employees
+Admin/Accou
+ntant
+Employees
+POST
+/employees
+Create employee
+Admin/Accou
+ntant
+Employees
+GET
+/employees/:id
+Get employee detail
+Admin/Accou
+ntant
+Employees
+PUT
+/employees/:id
+Update employee
+Admin only
+Employees
+POST
+/employees/:id/role
+Change role
+Admin/Accou
+ntant
+Employees
+GET
+/employees/:id/role-history
+Get role history
+Admin/Accou
+ntant
+Customers
+GET
+/customers
+List customers (paginated)
+Most roles
+Customers
+POST
+/customers
+Create customer
+Backend/Mar
+keting/Mana
+ger/Accounta
+nt
+Customers
+GET
+/customers/:id
+Get customer detail
+Most roles
+Customers
+PUT
+/customers/:id
+Update customer
+Admin only
+(after
+approval)
+Customers
+PUT
+/customers/:id/status
+Change status
+Admin/Accou
+ntant
+Customers
+POST
+/customers/:id/approve
+Owner approval
+Admin only
+Loans
+GET
+/loans
+List loan accounts
+Most roles
+
+Bhandari Finance | Master TRD v1.1 | Confidential
+Page 23
+Module
+Metho
+d
+Endpoint
+Description
+Auth
+Loans
+POST
+/loans
+Create loan account
+Accountant/
+Admin
+Loans
+GET
+/loans/:id
+Loan detail
+Most roles
+Loans
+PUT
+/loans/:id
+Edit loan
+Accountant/
+Admin
+Loans
+POST
+/loans/:id/approve
+Owner approval
+Admin only
+Loans
+GET
+/loans/:id/defaults
+Get defaults
+Accountant/
+Admin/Mana
+ger
+Loans
+POST
+/loans/:id/close
+Close loan
+Admin only
+Collection
+GET
+/collection/sessions
+List sessions
+Manager/Ca
+shier/Accoun
+tant
+Collection
+POST
+/collection/sessions
+Create session assignment
+Manager
+Collection
+PUT
+/collection/sessions/:id/start
+Start session
+Collection
+Guy
+Collection
+POST
+/collection/sessions/:id/entries
+Submit entry
+Collection
+Guy
+Collection
+PUT
+/collection/sessions/:id/end
+End session
+Collection G
+uy/Manager
+Collection
+PUT
+/collection/sessions/:id/force-end
+Force end
+Manager/Ca
+shier/Accoun
+tant
+Collection
+POST
+/collection/entries/:id/verify
+Cashier verify
+Cashier
+Collection
+POST
+/collection/sessions/post-all
+Post all entries
+Accountant
+Pending
+GET
+/pending/list/:session_id
+Get pending list
+Manager/Pe
+nding Guy
+Pending
+POST
+/pending/list
+Add to pending list
+Manager
+Pending
+DELET
+E
+/pending/list/:id
+Remove from list
+Manager
+Accounting
+GET
+/accounting/vouchers
+List vouchers
+Accountant/
+Admin
+Accounting
+POST
+/accounting/vouchers
+Create voucher
+Cashier/Acc
+ountant/Admi
+n
+Accounting
+PUT
+/accounting/vouchers/:id
+Edit voucher
+Accountant/
+Admin (same
+day)
+Accounting
+POST
+/accounting/vouchers/:id/post
+Post voucher
+Accountant/
+Admin
+Accounting
+DELET
+E
+/accounting/vouchers/:id
+Soft delete voucher
+Accountant/
+Admin
+Accounting
+GET
+/accounting/ledgers
+List ledgers
+Accountant/
+Admin
+
+Bhandari Finance | Master TRD v1.1 | Confidential
+Page 24
+Module
+Metho
+d
+Endpoint
+Description
+Auth
+Accounting
+POST
+/accounting/ledgers
+Create ledger
+Accountant/
+Admin
+Accounting
+GET
+/accounting/ledgers/:id/transactions
+Ledger transactions
+Accountant/
+Admin
+Accounting
+GET
+/accounting/reports/daybook
+Day book report
+Accountant/
+Admin
+Accounting
+GET
+/accounting/reports/cashbook
+Cash book
+Accountant/
+Admin
+Accounting
+GET
+/accounting/reports/trial-balance
+Trial balance
+Admin only
+Accounting
+GET
+/accounting/reports/pl
+P&L; statement
+Admin only
+Accounting
+GET
+/accounting/reports/balance-sheet
+Balance sheet
+Admin only
+Marketing
+GET
+/marketing/leads
+List leads (own/all)
+Marketing/M
+anager/Admi
+n
+Marketing
+POST
+/marketing/leads
+Create lead
+Marketing/Ad
+min
+Marketing
+PUT
+/marketing/leads/:id
+Update lead
+Marketing/M
+anager/Admi
+n
+Marketing
+POST
+/marketing/leads/:id/convert
+Convert to customer
+Marketing/M
+anager/Acco
+untant/Admin
+GPS
+POST
+/gps/ping
+Update live location
+All
+employees
+GPS
+GET
+/gps/live
+All live locations
+Admin/Mana
+ger
+GPS
+GET
+/gps/history/:emp_id
+Route replay data
+Admin/Mana
+ger
+GPS
+GET
+/gps/suspicious-activity
+Suspicious log
+Admin only
+Notifications
+GET
+/notifications
+Get my notifications
+All
+Notifications
+PUT
+/notifications/:id/read
+Mark read
+All
+Notifications
+PUT
+/notifications/read-all
+Mark all read
+All
+Admin
+GET
+/admin/routes
+List all routes
+Admin
+Admin
+POST
+/admin/routes
+Create route
+Admin
+Admin
+PUT
+/admin/routes/:id/assign
+Assign manager to route
+Admin
+Admin
+GET
+/admin/settings
+Get system settings
+Admin
+Admin
+PUT
+/admin/settings
+Update settings
+Admin
+
+Bhandari Finance | Master TRD v1.1 | Confidential
+Page 25
+7. Authentication and Authorization
+7.1 Authentication Flow
+1. Employee enters emp_id (EMP001) + password on login screen
+2. POST /api/v1/auth/login
+3. Backend: find employee by emp_id in DB
+4. Backend: bcrypt.compare(password, employee.password_hash)
+5. If match: generate JWT with payload { id, emp_id, role, name }
+6. JWT expires in 24 hours
+7. Refresh token (7 days) stored in httpOnly cookie
+8. Access token stored in memory (NOT localStorage — XSS risk)
+9. Every subsequent API request includes: Authorization: Bearer
+10. Middleware verifies token on every request, extracts role
+7.2 Role-Based Access Control
+Role
+Code
+Primary Access Scope
+Admin (Owner)
+ADMIN
+Full unrestricted access to everything
+Backend
+BACKEND
+Customer creation, loan creation, data management
+Cashier
+CASHIER
+Create pending vouchers, cash verification, collection cash verification
+Accountant
+ACCOUNTANT
+Post entries, manage ledgers, day book, cash book, loan management
+Marketing
+MARKETING
+Own leads only, customer creation from leads
+Route Manager
+ROUTE_MANAGER
+Assigned routes only — sessions, GPS, pending list, penalties
+Collection Guy
+COLLECTION_GUY
+Own active session entries only, GPS tracking
+Pending Guy
+PENDING_GUY
+Own active session entries only, GPS tracking
+7.3 Middleware Implementation
+// Every protected route uses this middleware chain:
+router.get("/customers", authenticate, authorize(["ADMIN","BACKEND","ACCOUNTANT",...]), handler)
+// authenticate: verifies JWT, attaches req.user
+// authorize(roles): checks req.user.role is in allowed list
+// validate(schema): Zod validation of request body/params/query
+// Example with Zod validation:
+router.post("/loans", authenticate, authorize(["ACCOUNTANT","ADMIN"]),
+validate(createLoanSchema), createLoanHandler)
+
+Bhandari Finance | Master TRD v1.1 | Confidential
+Page 26
+8. Security Requirements
+This is a financial application handling loan data, personal documents (Aadhaar, PAN), and GPS surveillance data. Security
+is non-negotiable. Every point below must be implemented — none are optional.
+Requirement
+Implementation
+Priority
+HTTPS everywhere
+Railway enforces HTTPS. No HTTP in production.
+CRITICAL
+Password hashing
+bcrypt with cost factor 12. Never store plain text.
+CRITICAL
+JWT security
+Access token in memory only. Refresh token in httpOnly cookie.
+Prevents XSS theft.
+CRITICAL
+No hard deletes
+Financial records marked deleted with timestamp. Physical deletion
+forbidden.
+CRITICAL
+Immutable audit trail
+VoucherAudit table never editable. Created with insert-only permissions.
+CRITICAL
+Decimal precision
+All money as DECIMAL(14,2) in DB. Decimal.js for all calculations.
+Never float.
+CRITICAL
+DB transactions
+All multi-table accounting operations in Prisma transactions.
+CRITICAL
+Input validation
+Zod schema validation on every API endpoint before business logic.
+HIGH
+Rate limiting
+express-rate-limit on all endpoints. 100 req/min per IP. Stricter on /auth.
+HIGH
+Document access
+Cloudinary signed URLs with 1-hour expiry. Documents never publicly
+accessible.
+HIGH
+SQL injection
+Prisma parameterised queries prevent SQL injection. No raw queries
+without params.
+HIGH
+CORS
+Restrict CORS to known frontend origins only. No wildcard in production.
+HIGH
+GPS data access
+Route-level middleware ensures Manager sees only own route
+employees.
+HIGH
+Sensitive fields
+password_hash never included in API responses. Explicit field selection
+always.
+HIGH
+Security headers
+helmet.js middleware adds all standard security headers.
+MEDIUM
+Error messages
+Never expose stack traces or DB errors to client. Generic error
+messages only.
+MEDIUM
+
+Bhandari Finance | Master TRD v1.1 | Confidential
+Page 27
+9. Performance Requirements
+9.1 Target Performance Benchmarks
+Operation
+Target Response Time
+Method
+Login
+< 300ms
+bcrypt + JWT — fast
+Collection list load (today)
+< 500ms
+Indexed query on session + date
+Customer search
+< 300ms
+Indexed full-text search
+Submit collection entry
+< 400ms
+Single insert + socket emit
+Post all collection entries (EOD)
+< 3 seconds
+Batch transaction
+Open Trial Balance (current year)
+< 1 second
+Read current_balance from ledgers — no aggregation
+Open Trial Balance (previous year)
+< 5 seconds
+Indexed partition query — slower acceptable
+GPS live map load
+< 500ms
+Read gps_live table — always tiny
+Route replay (30 days)
+< 2 seconds
+Indexed query on (employee_id, recorded_at)
+Day Book (today)
+< 1 second
+Indexed query on (financial_year_id, voucher_date)
+P&L; / Balance Sheet
+< 2 seconds
+Running balances — no aggregation needed
+Push notification delivery
+< 5 seconds
+Firebase FCM SLA
+9.2 GPS Optimisations
+ GPS ping every 30 seconds from mobile app
+ 
+ ONLY store ping if employee moved more than 50 metres from last stored point — reduces storage 60-70%
+ 
+ gps_live: always upsert (INSERT ... ON CONFLICT UPDATE) — one row per employee always
+ 
+ gps_history: auto-delete records older than 30 days via daily cron job
+ 
+ Route replay query: SELECT WHERE employee_id = ? AND recorded_at > ? ORDER BY recorded_at — fully
+ indexed
+9.3 Accounting Optimisations
+ current_balance on every ledger — updated atomically inside Prisma transaction on every posting
+ 
+ Trial Balance reads current_balance directly — zero aggregation for current year
+ 
+ Backdated entry: recalculate current_balance for affected ledger from that date forward using a single SQL
+ UPDATE
+ Historical year reports: aggregate query on indexed voucher_lines partitioned by financial_year_id
+ 
+ Voucher numbering: format RV-2526-001 — FY code + sequence, reset each financial year
+ 
+9.4 Frontend Optimisations
+ TanStack Query caches all server responses — no duplicate requests
+ 
+ Collection list: loads only today's assigned customers — never full customer list
+ 
+ All list views: paginated at 50 records — infinite scroll or pagination
+ 
+ Vite code splitting: accounting module loaded only when user navigates there
+ 
+9.5 Neon Cold Start — Decision and Fix
+
+Bhandari Finance | Master TRD v1.1 | Confidential
+Page 28
+Neon free tier suspends compute after 5 minutes of inactivity causing 300-500ms cold start. Decision: acceptable during
+development. At go-live on paid tier (Rs 850/mo) — disable scale-to-zero entirely. During business hours with 800-1,000
+daily entries the database never goes idle anyway.
+ ALWAYS use the PgBouncer pooled connection string from Neon — not the direct URL
+ 
+ PgBouncer keeps warm connections and masks cold starts during development
+ 
+# Use THIS in DATABASE_URL (pooled — via PgBouncer):
+DATABASE_URL="postgresql://user:password@ep-xxx.pooler.neon.tech:5432/dbname?sslmode=require"
+# NOT this (direct — cold start risk on free tier):
+# DATABASE_URL="postgresql://user:password@ep-xxx.neon.tech:5432/dbname"
+# At go-live on paid tier — disable scale-to-zero in Neon dashboard:
+# Project Settings → Compute → Auto-suspend → Disabled
+9.6 Offline Support — Decision
+DECISION (v1): Offline mode is accepted as a known limitation. Collection guys and Pending Guys require internet
+connectivity to submit entries. If signal drops mid-session — they wait until signal returns. Nanded city has reliable 4G
+coverage on Jio/Airtel on most streets. Sessions have 6-hour windows making brief signal drops recoverable. IndexedDB
+offline queue will be evaluated for v2 based on real field experience.
+ v1: Online-only — no offline queue, no service worker sync
+ 
+ Field staff must have active internet connection to submit entries
+ 
+ App shows clear "No Internet Connection" banner when offline
+ 
+ Partially filled entry forms are preserved locally in React state if signal drops
+ 
+ v2 consideration: IndexedDB queue if offline is a genuine field problem
+ 
+9.7 GPS Background Tracking on Mobile — Decision and Implementation
+DECISION (v1): PWA with persistent notification to keep service worker alive. This works reliably on Android Chrome which
+covers the vast majority of field staff phones in India. iOS background GPS is not supported in v1. React Native wrapper will
+be evaluated for v2 if iOS field staff become a requirement.
+ App is installable as a PWA on field staff Android phones
+ 
+ When session starts — a persistent "Session Active — GPS Running" notification is shown
+ 
+ This persistent notification keeps the service worker alive in background
+ 
+ Service worker handles GPS pings even when app is minimised or screen is on standby
+ 
+ If screen locks without persistent notification — GPS will drop (Android Chrome limitation)
+ 
+ Field staff must install app as PWA — not use it in browser tab — for GPS to work
+ 
+ iOS v1 known limitation: background GPS not supported — document and communicate to team
+ 
+ v2 option: React Native wrapper for Collection Guy and Pending Guy screens only
+ 
+Bhandari Finance | Master TRD v1.1 | Confidential
+Page 29
+// PWA Setup — vite.config.ts
+import { VitePWA } from "vite-plugin-pwa"
+export default {
+plugins: [
+VitePWA({
+registerType: "autoUpdate",
+manifest: {
+name: "Bhandari Finance",
+short_name: "BFinance",
+display: "standalone",
+background_color: "#0D1B2A",
+},
+workbox: {
+// Cache app shell for fast loads
+globPatterns: ["**/*.{js,css,html,ico,png,svg}"]
+}
+})
+]
+}
+// Session start: show persistent notification
+await navigator.serviceWorker.ready;
+await self.registration.showNotification("Session Active — GPS Running", {
+body: "Bhandari Finance is tracking your location for this session",
+tag: "gps-session",
+renotify: false,
+requireInteraction: true, // Stays until explicitly dismissed
+});
+
+Bhandari Finance | Master TRD v1.1 | Confidential
+Page 30
+10. Money and Decimal Handling
+JavaScript/TypeScript floating point arithmetic is BROKEN for money. 0.1 + 0.2 = 0.30000000000000004. This must
+NEVER be used for any rupee calculation. Decimal.js is mandatory for every single financial calculation in this application.
+10.1 Rules
+ ALL money stored in PostgreSQL as DECIMAL(14,2) — never FLOAT, never INTEGER
+ 
+ ALL money calculations done with Decimal.js — never native + - * / operators
+ 
+ ALL money values returned from API as strings — never numbers
+ 
+ ALL money values displayed on UI formatted with Indian number system (1,00,000 not 100,000)
+ 
+10.2 Implementation
+import Decimal from "decimal.js";
+// CORRECT: All calculations use Decimal
+const loanAmount = new Decimal("100000");
+const interestAmount = new Decimal("7000");
+const firstInstallment = new Decimal("1000");
+const cashGiven = loanAmount.minus(interestAmount).minus(firstInstallment);
+// cashGiven = Decimal("92000") — exact, no floating point errors
+// CORRECT: Store to DB
+await prisma.loanAccount.create({ data: { loan_amount: cashGiven.toFixed(2) } })
+// CORRECT: Return from API (as string)
+res.json({ success: true, data: { amount: cashGiven.toFixed(2) } })
+// CORRECT: Display on UI
+const formatRupees = (amount: string) =>
+new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" })
+.format(parseFloat(amount));
+// WRONG — never do this:
+const bad = 100000 - 7000 - 1000; // 92000 (works here but breaks for decimals)
+const worse = 0.1 + 0.2; // 0.30000000000000004 — corrupt financial data
+
+Bhandari Finance | Master TRD v1.1 | Confidential
+Page 31
+11. Real-Time System (Socket.io)
+Socket.io runs on the same Node.js server as the REST API. Clients connect on app load and maintain a persistent
+WebSocket connection. Rooms are used to ensure employees only receive events relevant to them.
+11.1 Socket.io Rooms
+Room
+Who Joins
+Events Received
+user:{employee_id}
+Every logged-in employee
+Their personal notifications
+route:{route_id}
+Manager + all employees on that
+route
+Collection updates, transfers, penalties
+session:{session_id}
+Assigned employee + Cashier +
+Accountant + Manager
+Entry updates for that session
+gps:owners
+Owner only
+All employee GPS pings
+gps:route:{route_id}
+Route Manager
+GPS pings for employees on their route
+accounting:pending
+Accountant + Cashier + Owner
+New pending entries requiring attention
+11.2 Real-Time Events
+Event Name
+Emitted When
+Payload
+entry:new
+Collection guy submits an entry
+{ session_id, entry, loan_account }
+entry:verified
+Cashier verifies cash
+{ session_id, entry_id }
+entry:posted
+Accountant posts entries
+{ session_id, count }
+session:started
+Employee starts session
+{ session_id, employee_id, route_id }
+session:ended
+Session ends (any reason)
+{ session_id, status, total_collected }
+customer:transferred
+Transfer between collection/pending
+{ customer_id, from_session, to_session }
+penalty:applied
+Manager applies penalty
+{ loan_account_id, amount, employee_id }
+gps:ping
+Employee location updated (> 50m
+moved)
+{ employee_id, lat, lng, updated_at }
+notification:new
+Any notification created
+{ notification object }
+
+Bhandari Finance | Master TRD v1.1 | Confidential
+Page 32
+12. File Storage (Cloudinary)
+File Type
+Folder in Cloudinary
+Access
+Retention
+Customer face photo
+bhandari/customers/{cu_id}/face
+Senior roles only
+Permanent
+Customer documents (Aadhaar,
+PAN, etc)
+bhandari/customers/{cu_id}/docs
+Senior roles only
+Permanent
+Customer house/shop photos
+bhandari/customers/{cu_id}/photos
+Senior roles only
+Permanent
+Employee documents
+bhandari/employees/{emp_id}/docs
+Admin/Accountant only
+Permanent
+Employee face photo
+bhandari/employees/{emp_id}/face
+All roles (profile pic)
+Permanent
+ All documents stored as private resources — never publicly accessible
+ 
+ Access via signed URLs with 1-hour expiry — generated server-side on demand
+ 
+ Signed URL generation requires employee to have correct role — enforced in middleware
+ 
+ Cloudinary free tier: 25GB storage, 25GB bandwidth/month — sufficient for your scale
+ 
+13. Push Notifications (Firebase FCM)
+ Firebase Cloud Messaging (FCM) — completely free, no message limits
+ 
+ Works on Android and iOS even when app is closed or screen is off
+ 
+ Device token saved to employees table on login — updated on new device
+ 
+ Server sends notification via Firebase Admin SDK from Node.js backend
+ 
+ Failed deliveries retried automatically by FCM for up to 28 days
+ 
+ In-app notification bell reads from notifications table via Socket.io
+ 
+ Notification history auto-deleted after 30 days via daily cron job
+ 
+14. GPS and Maps (Google Maps API)
+API Used
+Purpose
+Cost
+Maps JavaScript API
+Render live map, route replay animation, customer location display
+~Free at your
+scale
+Places API
+Customer/employee location picker on address fields
+~Free at your
+scale
+Geocoding API
+Convert GPS coordinates to readable addresses for alerts
+~Free at your
+scale
+ Google gives $200/month free credit — more than sufficient for 20 employees
+ 
+ GPS ping optimisation: only stored when employee moves > 50 metres — reduces API calls and storage
+ 
+ Geofence verification: calculated server-side using Haversine formula — no Maps API call needed
+ 
+ Route replay: Google Maps Polyline renders stored GPS history points as animated path
+ 
+Bhandari Finance | Master TRD v1.1 | Confidential
+Page 33
+15. Deployment Architecture
+15.1 Infrastructure Setup
+Service
+Provider
+What Lives There
+Setup
+Frontend
+Railway
+React + Vite built static files served by Node
+Connect GitHub repo →
+auto-deploy
+Backend API
+Railway
+Node.js + Express + Socket.io server
+Same Railway project, separate
+service
+Database
+Neon
+PostgreSQL 16 — AWS us-east region
+Create project → get connection
+string
+Documents
+Cloudinary
+All customer and employee files
+Create account → get API keys
+Push Notifs
+Firebase
+FCM notification delivery
+Create Firebase project → get
+service account
+Maps
+Google Cloud
+Maps JavaScript + Places + Geocoding APIs
+Enable APIs → get API key
+Monitoring
+Sentry
+Error tracking and alerts
+Create project → get DSN
+Code
+GitHub
+Source code, version history
+Create repo → connect to Railway
+15.2 Environment Variables
+These variables must be configured in Railway dashboard before first deploy.
+
+Bhandari Finance | Master TRD v1.1 | Confidential
+Page 34
+# Database (from Neon dashboard)
+DATABASE_URL="postgresql://user:password@host/dbname?sslmode=require"
+# Authentication
+JWT_SECRET="minimum-32-character-random-string-use-openssl-rand-hex-32"
+JWT_EXPIRES_IN="24h"
+JWT_REFRESH_EXPIRES_IN="7d"
+BCRYPT_ROUNDS=12
+# Cloudinary (from Cloudinary dashboard)
+CLOUDINARY_CLOUD_NAME="your_cloud_name"
+CLOUDINARY_API_KEY="your_api_key"
+CLOUDINARY_API_SECRET="your_api_secret"
+# Firebase Admin SDK (from Firebase console > Project Settings > Service Accounts)
+FIREBASE_PROJECT_ID="your_project_id"
+FIREBASE_CLIENT_EMAIL="firebase-adminsdk@your-project.iam.gserviceaccount.com"
+FIREBASE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"
+# Firebase Web (from Firebase console > Project Settings > General)
+VITE_FIREBASE_API_KEY="AIza..."
+VITE_FIREBASE_AUTH_DOMAIN="your-project.firebaseapp.com"
+VITE_FIREBASE_PROJECT_ID="your_project_id"
+VITE_FIREBASE_MESSAGING_SENDER_ID="123456789"
+VITE_FIREBASE_APP_ID="1:123456789:web:abc123"
+VITE_FIREBASE_VAPID_KEY="BNj..."
+# Google Maps (from Google Cloud Console)
+VITE_GOOGLE_MAPS_API_KEY="AIza..."
+# Sentry (from Sentry project settings)
+SENTRY_DSN="https://...@sentry.io/..."
+VITE_SENTRY_DSN="https://...@sentry.io/..."
+# App Config
+NODE_ENV="production"
+PORT=3001
+FRONTEND_URL="https://your-frontend.railway.app"
+CORS_ORIGINS="https://your-frontend.railway.app"
+15.3 Accounts to Create Before First Build
+#
+Service
+URL
+Action Required
+1
+GitHub
+github.com
+Create repository: bhandari-finance-app
+2
+Neon
+neon.tech
+Create project, copy DATABASE_URL connection string
+3
+Railway
+railway.app
+Create project, connect GitHub repo, add two services
+4
+Cloudinary
+cloudinary.com
+Create account, copy cloud name, API key, API secret
+5
+Firebase
+console.firebase.google.com
+Create project, enable FCM, download service account JSON
+6
+Google Cloud
+console.cloud.google.com
+Enable Maps JS API, Places API, Geocoding API. Get API key.
+7
+Sentry
+sentry.io
+Create project (Node.js + React), copy DSN
+
+Bhandari Finance | Master TRD v1.1 | Confidential
+Page 35
+16. Build Order and Phases
+Build one phase at a time. Do not start the next phase until the current one is fully working and tested. Each phase has
+a clear success criteria.
+Phas
+e
+What to Build
+Success Criteria
+PRD Reference
+1
+Project setup + Auth + Employee
+Management
+Can login, see role dashboard, create employees,
+upload documents, change roles
+Module 5
+2
+Customer Management
+Can create customer, upload all documents, search,
+change status, full approval flow
+Module 1
+3
+Loan Management
+Can create loan from customer, all fields correct,
+defaults tracking working, closure working
+Module 2
+4
+Collection + Pending Collection
+Full session lifecycle working, entries, verification,
+posting, EOD report
+Modules 3 + 4
+5
+Marketing Module
+Lead creation, status changes, conversion to
+customer, commission link
+Module 7
+6
+Manager Module
+Dashboard live, session assignment, pending list
+builder, penalties, GPS map
+Module 8
+7
+GPS Tracking
+Live map with pins, breadcrumb trail, route replay,
+stationary alerts, geofence checks
+Module 10
+8
+Notifications
+All events trigger correct notifications, push delivery
+working on test devices
+Module 11
+9
+Accounting Module
+Full voucher entry, Day Book, Cash Book, Trial
+Balance, P&L;, Balance Sheet all working
+Module 6
+10
+Admin/Owner Module + Polish
+Owner dashboard complete, all approvals working,
+reports exportable, bilingual complete
+Module 9
+Phase 9 (Accounting) is built last intentionally. It depends on collection entries, loan disbursements, and employee salary
+data all flowing correctly first. Building accounting on top of working data is far easier than building it in isolation.
+
+Bhandari Finance | Master TRD v1.1 | Confidential
+Page 36
+17. Module Summary
+Each module has a detailed PRD document. This table is a quick reference.
+Module
+Key Tables
+Key Real-Time Events
+Build
+Complexity
+Customer
+Management
+customers, customer_documents,
+guarantors
+None
+Medium
+Loan Management
+loan_accounts, loan_defaults, loan_holidays
+None
+High
+Collection
+collection_sessions, collection_entries,
+penalties
+entry:new, session:started,
+session:ended
+High
+Pending Collection
+collection_sessions, pending_collection_lists
+customer:transferred
+High
+Employee
+Management
+employees, employee_role_history,
+employee_documents
+None
+Medium
+Accounting
+vouchers, voucher_lines, ledgers,
+account_groups, financial_years,
+voucher_audit, cash_verification
+accounting:pending
+Very High
+Marketing
+leads
+None
+Low
+Manager
+Uses sessions, routes, penalties
+penalty:applied
+Medium
+Admin/Owner
+system_settings, routes
+None
+Medium
+GPS Tracking
+gps_live, gps_history,
+suspicious_activity_log
+gps:ping
+High
+Notifications
+notifications
+notification:new
+Medium
+
+Bhandari Finance | Master TRD v1.1 | Confidential
+Page 37
+18. Critical Rules for Developers
+These rules apply to every developer (human or AI) working on this codebase. Violating any of these rules can cause
+financial data corruption or security vulnerabilities.
+RULE 1 — TypeScript strictly typed
+No "any" type anywhere in the codebase. tsconfig.json must have strict: true. All money amounts typed as string (from
+DB/API) or Decimal (for calculations).
+RULE 2 — Decimal.js for all money
+Never use + - * / operators on money values. Every calculation: new Decimal(amount).plus(other).toFixed(2). Store result
+as string to DB.
+RULE 3 — Zod on every API endpoint
+Every POST/PUT endpoint has a Zod schema. Validate before any business logic runs. If validation fails — return 400 with
+the exact Zod error message.
+RULE 4 — Prisma transactions for accounting
+Post voucher, update ledger balance, write audit — these three always happen together in a Prisma transaction. Never
+update a ledger balance outside a transaction.
+RULE 5 — Never hard delete financial records
+Vouchers, collection entries, loan accounts, customer records — set deleted_at, never DELETE FROM. Prisma
+middleware adds WHERE deleted_at IS NULL to all queries.
+RULE 6 — Running balance on ledgers
+Never calculate ledger balance by summing voucher_lines. The current_balance field on Ledger is the source of truth.
+Update it atomically inside the posting transaction.
+RULE 7 — GPS gps_live is always upsert
+The gps_live table has one row per employee. Every GPS ping does: INSERT ... ON CONFLICT (employee_id) DO
+UPDATE. Never insert a new row.
+RULE 8 — GPS history compression
+Before storing a GPS history point, calculate distance from last stored point. Only store if > 50 metres. Use Haversine
+formula. This is mandatory, not optional.
+RULE 9 — JWT access token in memory only
+Never store JWT access token in localStorage or sessionStorage. Store in React state / memory. Refresh token goes in
+httpOnly cookie only.
+RULE 10 — Document URLs via signed Cloudinary URLs
+Never store Cloudinary public URLs in the DB for sensitive documents. Store the cloudinary_id and generate signed URLs
+server-side with 1-hour expiry.
+RULE 11 — Role checked at both API and DB level
+Middleware checks role for every endpoint. Additionally, Prisma queries include employee_id/role filters so a role escalation
+bug cannot expose wrong data.
+RULE 12 — Bilingual from day one
+All user-facing strings go through i18n translation keys. Never hardcode English strings in components. Use react-i18next.
+
+Bhandari Finance | Master TRD v1.1 | Confidential
+Page 38
+RULE 13 — Mobile responsive first
+Design every screen mobile-first. Test on 375px width. Collection entry screen must be one-thumb operable on a phone.
+RULE 14 — No Supabase anywhere
+Supabase is blocked in India. Do not import any @supabase/* package. Do not use supabase.co domain anywhere in the
+codebase.
+RULE 15 — Error logging to Sentry
+Every unhandled error in backend goes to Sentry. Every unhandled error in frontend goes to Sentry. Never silently swallow
+errors in financial operations.
+FINAL NOTE: This TRD is the master document. If any PRD module document conflicts with this TRD on technical matters
+(database schema, API design, security) — this TRD takes precedence. PRD documents define business logic. This TRD
+defines how it is built.
+
